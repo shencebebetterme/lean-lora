@@ -4,6 +4,8 @@
 
 Verify a LoRA merge by comparing the stored projection with the base weights and adapter. In exact rational arithmetic, Lean proves that coefficient equality is necessary and sufficient for equal outputs on every input. The PEFT replay separately checks measured CPU outputs.
 
+For multiple adapters, [check the name selected on every row](#mixed-peft-batches-and-simultaneous-adapters) and verify that a merge includes every active update.
+
 [Replay a proof](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
 
 ## What the proof covers
@@ -91,6 +93,25 @@ lake env lean "$work/LoraReplay.lean"
 | [Linear, F16](examples/half) | out × in | 1, 1 | 6148 | 6144 |
 
 In the last row, `W=2048`, `A=B=s=1`, `x=3` and bias is zero. Adding 1 to 2048 lands halfway between binary16 values and rounds to 2048. Multiplying by 3 gives 6144. If the adapter runs separately, its contribution is 3 and the final sum 6147 rounds to 6148. [Half.peft_trace](Lora/Rounding.lean#L71) proves the discrepancy in an integer model of finite nonnegative binary16 grid spacing with nearest-even rounding. It does not formalize every IEEE operation, device kernel, compiler or dtype conversion. The exact checker accepts [the ideal merge](examples/half/case.json) and rejects [the recorded weight](examples/half/observed.json).
+
+## Mixed PEFT batches and simultaneous adapters
+
+Swapping two adapter names can leave **every measured output unchanged**. In a [six-row PEFT run](examples/mixed-bad.json), rank-one `amber` and rank-two `blue` both add `[6,12]` to the output on `[7,4,0]`. Two requests use this input. Swapping their names preserves the gathered tensors, adapter counts and all 60 output values across five passes. On `[1,0,0]`, the first output is **7/2** with `amber` and **3/2** with `blue`.
+
+```bash
+lake build
+work=$(mktemp -d)
+python3 -S scripts/verify_mixed.py examples/mixed.json --write "$work/Mixed.lean"
+python3 -S scripts/verify_mixed.py examples/mixed.json --verify "$work/Mixed.lean"
+python3 -S scripts/verify_mixed.py examples/mixed-reversed.json
+# Both commands below return 1 and write kernel-checked counterexamples
+python3 -S scripts/verify_mixed.py examples/mixed-bad.json --write "$work/Swap.lean"
+python3 -S scripts/verify_mixed.py examples/mixed-partial.json --write "$work/Partial.lean"
+```
+
+[Lean](Lora/Mixed.lean#L236) recovers the request order from per-adapter groups, including `__base__` rows. For every rational input it relates the selected projection to the original low-rank factors. For the simultaneous pass it proves that the stored matrix implements the sum of the active branches in **any order**. The [partial merge](examples/mixed-partial.json) is a separate PEFT run with both adapters active and only `blue` merged. All 12 merged values change.
+
+This [bounded L5 path](docs/mixed.md) checks one F32 Linear layer in evaluation mode, exact fixed-point observations, standard scaling and a frozen base bias. Its CLI returns 0 for acceptance, 1 for a checked failure and 2 for malformed input, replay errors or a stale certificate. The verifier binds the original JSON bytes and compiles only the regenerated proof. The optional CPU sweep compared all 729 assignments with isolated PEFT calls and found just 324 distinct output matrices.
 
 ## Reproduce and audit
 

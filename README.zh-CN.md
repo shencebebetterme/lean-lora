@@ -4,6 +4,8 @@
 
 根据基础权重和适配器核验合并后实际保存的 LoRA 投影。在精确有理数模型下，Lean 证明逐项系数相等是所有输入输出一致的充要条件。PEFT 复验另行核对 CPU 实测输出。
 
+使用多个适配器时，还可以[逐行核对选中的名称](#peft-混合批次与多个适配器同时生效)，并检查合并权重是否包含全部已启用的增量。
+
 [复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
 
 ## 证明了什么
@@ -91,6 +93,25 @@ lake env lean "$work/LoraReplay.lean"
 | [Linear，F16](examples/half) | out × in | 1，1 | 6148 | 6144 |
 
 最后一行使用 `W=2048`、`A=B=s=1`、`x=3` 和零偏置。先合并时，2049 正好落在两个 binary16 可表示数的中点，按偶数舍入得到 2048，再乘 3 得到 6144。分开计算时，适配器贡献 3，最后的 6147 舍入为 6148。[Half.peft_trace](Lora/Rounding.lean#L71) 在有限非负整数的 binary16 间距和就近偶数舍入模型中证明了这一差异。证明没有覆盖完整 IEEE 运算、设备内核、编译器或所有数据类型转换。精确检查器接受[理想合并](examples/half/case.json)，拒绝[实际存储的半精度权重](examples/half/observed.json)。
+
+## PEFT 混合批次与多个适配器同时生效
+
+错换两个适配器名称，**全部实测输出仍可能完全相同**。在[六行 PEFT 实测](examples/mixed-bad.json)中，秩为 1 的 `amber` 和秩为 2 的 `blue` 对输入 `[7,4,0]` 都会给输出加上 `[6,12]`。两条请求使用了这一输入。互换名称后，各组的输入张量、适配器计数和五次前向计算的 60 个输出值均保持不变。改用 `[1,0,0]`，第一个输出分量分别为 **7/2** 和 **3/2**。
+
+```bash
+lake build
+work=$(mktemp -d)
+python3 -S scripts/verify_mixed.py examples/mixed.json --write "$work/Mixed.lean"
+python3 -S scripts/verify_mixed.py examples/mixed.json --verify "$work/Mixed.lean"
+python3 -S scripts/verify_mixed.py examples/mixed-reversed.json
+# 以下两条命令均返回 1，写出 Lean 内核核验过的反例
+python3 -S scripts/verify_mixed.py examples/mixed-bad.json --write "$work/Swap.lean"
+python3 -S scripts/verify_mixed.py examples/mixed-partial.json --write "$work/Partial.lean"
+```
+
+[Lean](Lora/Mixed.lean#L236) 从各适配器对应的行号分组恢复原始请求顺序，包括仅使用基础层的 `__base__` 行。它证明对任意有理输入，按组选取的投影等于对应低秩因子的逐行计算。多个适配器同时启用时，实存权重实现所有启用分支的增量之和，**允许任意合并顺序**。另一次[部分合并实测](examples/mixed-partial.json)同时启用两个适配器，只合并 `blue`，合并后的 12 个输出值全部改变。
+
+这条[有界 L5 路径](docs/mixed.zh-CN.md)限定推理模式下单个 F32 Linear 层、可精确表示的定点记录、标准缩放和固定基础偏置。通过返回 0，已核验的失败返回 1，格式异常、复验错误或证书不匹配返回 2。核验器绑定原始 JSON 字节，只编译本地重新生成的证明。可选 CPU 实验把 729 种分配方案与逐行 PEFT 调用逐一对照，只得到 324 种不同的输出矩阵。
 
 ## 复现与审计
 

@@ -5,3 +5,4 @@ import Lora.Rounding
 import Lora.Wire
 import Lora.Replay
 import Lora.Peft
+import Lora.Mixed

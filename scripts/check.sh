@@ -12,10 +12,11 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 lake --wfail build
 lake env lean -DwarningAsError=true tests/Examples.lean
 lake env lean -DwarningAsError=true tests/Audit.lean
-lake env leanchecker Lora.Algebra Lora.Merge Lora.Check Lora.Rounding Lora.Wire Lora.Replay Lora.Peft Lora Main
+lake env leanchecker Lora.Algebra Lora.Merge Lora.Check Lora.Rounding Lora.Wire Lora.Replay Lora.Peft Lora.Mixed Lora Main
 "${PYTHON:-python3}" tests/check.py
 "${PYTHON:-python3}" tests/words.py
 "${PYTHON:-python3}" tests/bundles.py
+"${PYTHON:-python3}" -S tests/mixed.py
 
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/Replay.lean" "$tmp/Tampered.lean" "$tmp/rejected.log"; rmdir "$tmp"' EXIT
@@ -34,4 +35,5 @@ grep -q 'decide' "$tmp/rejected.log" || { cat "$tmp/rejected.log" >&2; exit 1; }
 echo "The kernel rejected the altered scale."
 if [[ ${1:-} == "--peft" ]]; then
     "${PYTHON:-python3}" scripts/capture.py
+    "${PYTHON:-python3}" scripts/capture_mixed.py
 fi

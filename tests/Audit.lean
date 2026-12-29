@@ -19,6 +19,11 @@ import Main
 #print axioms Lora.Wire.report_iff
 #print axioms Lora.Peft.certified
 #print axioms Lora.Peft.rejected
+#print axioms Lora.Mixed.scan_eq
+#print axioms Lora.Mixed.slots_injective
+#print axioms Lora.Mixed.assemble_equivalent
+#print axioms Lora.Mixed.assemble_perm
+#print axioms Lora.Mixed.sound
 
 open Lean in
 run_cmd do
