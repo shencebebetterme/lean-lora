@@ -1,6 +1,6 @@
-# lean-lora
+# Lean LoRA
 
-[简体中文](README.zh-CN.md) · [Project directory](https://github.com/shencebebetterme/lean-portfolio) · [Merge proof](Lora/Merge.lean#L112) · [PEFT recordings](examples/peft.json) · [Counterexample](examples/half/observed.json)
+[简体中文](README.zh-CN.md) · [Lean Portfolio](https://github.com/shencebebetterme/lean-portfolio) · [Merge proof](Lora/Merge.lean#L112) · [PEFT recordings](examples/peft.json) · [Counterexample](examples/half/observed.json)
 
 **Does a merged LoRA projection preserve every output?** In exact rational arithmetic, Lean proves that comparing all merged coefficients is both necessary and sufficient. On a real CPU half-precision projection the same input gives **6148** before merging and **6144** after merging. The exact result is **6147**.
 

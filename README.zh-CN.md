@@ -1,6 +1,6 @@
-# lean-lora
+# Lean LoRA · LoRA 权重合并
 
-[English](README.md) · [项目目录](https://github.com/shencebebetterme/lean-portfolio) · [合并证明](Lora/Merge.lean#L112) · [PEFT 实测](examples/peft.json) · [舍入反例](examples/half/observed.json)
+[English](README.md) · [Lean 项目目录](https://github.com/shencebebetterme/lean-portfolio/blob/main/README.zh-CN.md) · [合并证明](Lora/Merge.lean#L112) · [PEFT 实测](examples/peft.json) · [舍入反例](examples/half/observed.json)
 
 **把 LoRA 合并进基础权重后，所有输入的输出都一样吗？** 在精确有理数算术下，Lean 证明了逐项检查合并矩阵是所有输入的输出都相同的充要条件。换成真实 CPU 半精度计算，同一输入在合并前得到 **6148**，合并后得到 **6144**，精确值为 **6147**。
 
