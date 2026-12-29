@@ -12,8 +12,10 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 lake --wfail build
 lake env lean -DwarningAsError=true tests/Examples.lean
 lake env lean -DwarningAsError=true tests/Audit.lean
-lake env leanchecker Lora Main
+lake env leanchecker Lora.Algebra Lora.Merge Lora.Check Lora.Rounding Lora.Wire Lora.Replay Lora.Peft Lora Main
 "${PYTHON:-python3}" tests/check.py
+"${PYTHON:-python3}" tests/words.py
+"${PYTHON:-python3}" tests/bundles.py
 
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/Replay.lean" "$tmp/Tampered.lean" "$tmp/rejected.log"; rmdir "$tmp"' EXIT

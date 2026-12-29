@@ -2,6 +2,7 @@
 """Normalize one tiny PEFT projection bundle to the rational lean-lora/v1 profile."""
 
 import argparse
+from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 import json
 import math
@@ -38,14 +39,20 @@ def load_json(data):
     def nonfinite(s):
         raise ValueError(f"nonfinite number {s}")
 
-    return json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=nonfinite)
+    # A tiny nonzero dropout (for example 1e-900) must not underflow
+    # to an accepted zero during validation.
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=nonfinite,
+                          parse_float=Decimal)
+    except InvalidOperation as exc:
+        raise ValueError("invalid decimal literal") from exc
 
 
 def check_dim(n):
     return type(n) is int and 1 <= n <= MAX_DIM
 
 
-def tensor_file(path):
+def tensor_file(path, *, slices=None):
     """Read only dense, nonempty, finite F16/BF16/F32 vectors and matrices."""
     data = read(path)
     require(len(data) >= 10, "truncated safetensors")
@@ -72,6 +79,8 @@ def tensor_file(path):
         require(0 <= lo < hi <= len(buf) and hi - lo == width * math.prod(shape),
                 "bad tensor size or offsets")
         spans.append((lo, hi))
+        if slices is not None:
+            slices[key] = (dtype, buf[lo:hi])
         values = []
         for pos in range(lo, hi, width):
             chunk = buf[pos:pos + width]
@@ -115,7 +124,7 @@ def config(cfg):
         v = cfg.get(k, default)
         require(type(v) is type(default) and v == default, f"unsupported setting for {k}")
     require(cfg["peft_type"] == "LORA" and cfg["inference_mode"] is True, "expected LoRA inference")
-    require(type(cfg["lora_dropout"]) in (int, float) and cfg["lora_dropout"] == 0,
+    require(type(cfg["lora_dropout"]) in (int, float, Decimal) and cfg["lora_dropout"] == 0,
             "nonzero dropout unsupported")
     require(type(cfg["use_rslora"]) is bool and type(cfg["fan_in_fan_out"]) is bool,
             "expected Boolean layout and scaling flags")

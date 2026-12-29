@@ -1,0 +1,9 @@
+{
+  "dtype": "F32",
+  "input_le": "00000040000080bf00000000",
+  "layer": "torch.nn.Linear",
+  "merged_le": "0000b0c000006841",
+  "scale_f64_le": "000000000000f83f",
+  "schema": "lean-lora/peft-cpu-v1",
+  "separate_le": "0000b0c000006841"
+}

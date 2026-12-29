@@ -1,0 +1,9 @@
+{
+  "dtype": "BF16",
+  "input_le": "004080bf0000",
+  "layer": "torch.nn.Linear",
+  "merged_le": "20c16841",
+  "scale_f64_le": "000000000000f83f",
+  "schema": "lean-lora/peft-cpu-v1",
+  "separate_le": "20c16841"
+}

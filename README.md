@@ -42,7 +42,26 @@ The [PEFT LoRA guide](https://huggingface.co/docs/peft/en/package_reference/lora
 | A candidate passes the coefficient check iff it gives the separate result for **every** rational input. A differing coefficient supplies a failing basis vector. | [accepts_iff_all_inputs and entry_mismatch_witness](Lora/Merge.lean#L136-L158) |
 | The executable verdict on a typed case also checks the claimed scale and sample output. | [Case.valid_iff](Lora/Check.lean#L31) and [report_iff](Lora/Wire.lean#L132) |
 
-## Check PEFT files
+## Certify a PEFT capture
+
+```bash
+lake build
+python3 scripts/verify_peft.py examples/conv1d
+python3 scripts/verify_peft.py --emit-lean examples/conv1d > /tmp/Conv1D.lean
+python3 scripts/verify_peft.py --certificate /tmp/Conv1D.lean examples/conv1d
+# Expected exit 1 for a stored coefficient of 2048 where the exact result is 2049
+python3 scripts/verify_peft.py examples/half
+# Explicitly certify the failure and the distinguishing input
+python3 scripts/verify_peft.py --counterexample examples/half
+```
+
+[The verifier](scripts/verify_peft.py) reads six files directly from the directory. These are the PEFT config, adapter checkpoint, base and actual merged Safetensors projections, `input.json` and [`run.json`](examples/conv1d/run.json). The run stores the actual model input, PEFT multiplier and both CPU outputs as little-endian bytes. An ideal export cannot replace a missing candidate or observation.
+
+[Lean](Lora/Peft.lean) decodes the tensor elements and multiplier, including signed zero and subnormals, and checks both weight layouts. [`certified`](Lora/Peft.lean) proves preservation for every rational input and equality of both measured outputs to the exact split result at the sample. [`rejected`](Lora/Peft.lean) supplies a distinguishing basis vector for a bad coefficient. The [half-precision certificate](examples/half/run.json) additionally proves that the two recorded outputs differ. Both modes support proof emission and verification.
+
+The verifier snapshots the files and regenerates the entire certificate. With `--certificate`, it compares that file byte for byte before invoking Lean on fresh local output. It never evaluates a supplied proof. Appending a newline to `input.json` or changing the Safetensors header padding makes an old proof fail with exit 1 and `certificate_mismatch`. Exit 0 means the requested claim passed. Exit 1 means a semantic failure or a mismatched proof. Exit 2 covers unsupported input, I/O, build and replay errors.
+
+### Export a rational case
 
 Each bundle has a genuine PEFT [adapter checkpoint](https://huggingface.co/docs/peft/developer_guides/checkpoint) from `save_pretrained`, a synthetic base projection, an input and a merged projection from `merge_and_unload(safe_merge=True)`. [scripts/export.py](scripts/export.py) reads a small [Safetensors](https://github.com/safetensors/safetensors#format) subset with Python's standard library. With `--candidate`, it takes the stored candidate weights from the indicated file. Omitting the flag constructs an ideal exact merge.
 
@@ -55,7 +74,7 @@ lake exe lora --emit-lean "$work/case.json" > "$work/LoraReplay.lean"
 lake env lean "$work/LoraReplay.lean"
 ```
 
-[The input guide](docs/profile.md) specifies file names, tensor keys, limits, failure codes and the replay boundary. Each emitted file proves the normalized claim or its negation by kernel reduction. Inspect its numeric record when verifying a translation from original bytes.
+[The input guide](docs/profile.md) specifies file names, tensor keys, limits, failure codes and the replay boundary. The `lora --emit-lean` command proves a normalized claim or its negation by kernel reduction. This exporter computes the exact sample output and scale. Use the six-file verifier above for captured outputs and byte binding.
 
 | Recorded CPU run | Layout | Rank and scale | Separate | Merged |
 | --- | --- | --- | --- | --- |
@@ -68,7 +87,7 @@ In the last row, `W=2048`, `A=B=s=1`, `x=3` and bias is zero. Adding 1 to 2048 l
 
 ## Reproduce and audit
 
-`./scripts/check.sh` builds with warnings treated as errors, checks theorem dependencies, runs `leanchecker`, verifies the bundles, compares against 160 independently generated Python Fraction cases and 480 mutations, replays seven Lean certificates, and checks rejection of a tampered proof. The optional CPU replay additionally regenerates every PEFT recording locally. The tested environment used Linux x86-64 and CPython 3.13.
+`./scripts/check.sh` builds with warnings treated as errors, checks theorem dependencies, runs `leanchecker`, verifies the bundles, compares against 160 independently generated Python Fraction cases and 480 mutations, replays seven normalized certificates and verifies the four raw bundles. [Negative controls](tests/bundles.py) include two jointly altered outputs, an invisible weight change and an untrusted proof with an appended command. [Decoder comparisons](tests/words.py) cover every F16 and BF16 bit pattern and 1,084 selected F32/F64 words. The optional CPU replay additionally regenerates every PEFT recording locally. The tested environment used Linux x86-64 and CPython 3.13.
 
 ```bash
 python3 -m venv .venv
@@ -77,4 +96,4 @@ python3 -m venv .venv
 PYTHON=.venv/bin/python ./scripts/check.sh --peft
 ```
 
-The formal guarantee starts with the typed record. File decoding, the exporter, certificate generation, PEFT and the numerical execution are tested separately. The projection assumes evaluation mode, unchanged base bias and no adapter bias or quantization. It excludes training dropout, non-square rsLoRA ranks, DoRA, per-layer overrides, model loading and full-model equivalence. A layout or model identity declared incorrectly upstream can still describe a different, internally consistent projection.
+The kernel checks typed byte slices and exact arithmetic. The file pairing, header parsing, tensor selection, configuration interpretation, capture provenance and PEFT execution remain trusted. The measured profile requires a common tensor dtype and exact agreement at the recorded sample. Ordinary floating-point rounding can violate this requirement. The projection assumes evaluation mode, unchanged base bias and no adapter bias or quantization. It excludes training dropout, non-square rsLoRA ranks, DoRA, per-layer overrides, model loading and full-model equivalence. A layout or model identity declared incorrectly upstream can still describe a different, internally consistent projection.

@@ -17,6 +17,8 @@ import Main
 #print axioms Lora.Half.noncommutation
 #print axioms Lora.Case.valid_iff
 #print axioms Lora.Wire.report_iff
+#print axioms Lora.Peft.certified
+#print axioms Lora.Peft.rejected
 
 open Lean in
 run_cmd do

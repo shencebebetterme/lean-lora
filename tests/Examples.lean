@@ -37,3 +37,23 @@ example : separate large one (vecOf #v[0]) (vecOf #v[3]) 0 = 6147 := by decide +
 example : forward (merge large one) (vecOf #v[0]) (vecOf #v[3]) 0 = 6147 := by decide +kernel
 
 end Demo
+
+namespace PeftWords
+open Lora.Peft
+
+example : decodeWord .f16 [0,0] = some 0 := by decide +kernel
+example : decodeWord .f32 [0,0,0,128] = some 0 := by decide +kernel
+example : decodeWord .f16 [1,0] = some (mkRat 1 (2^24)) := by decide +kernel
+example : decodeWord .bf16 [1,0] = some (mkRat 1 (2^133)) := by decide +kernel
+example : decodeWord .f32 [1,0,0,128] = some (mkRat (-1) (2^149)) := by decide +kernel
+example : decodeWord .f64 [0,0,0,0,0,0,248,63] = some (3/2) := by decide +kernel
+example : decodeWord .f16 [255,123] = some 65504 := by decide +kernel
+example : decodeWord .f16 [0,124] = none := by decide +kernel
+example : decodeWord .bf16 [129,127] = none := by decide +kernel
+example : decodeWord .f64 [0,0,0,0,0,0,240,255] = none := by decide +kernel
+example : decodeWord .f32 [0,0,0,256] = none := by decide +kernel
+example : decodeWord .f16 [0] = none := by decide +kernel
+example : decodeWord .f16 [1,110] = some 6148 := by decide +kernel
+example : decodeWord .f16 [0,110] = some 6144 := by decide +kernel
+
+end PeftWords

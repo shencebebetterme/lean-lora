@@ -42,7 +42,26 @@ lake exe lora examples/bad/hidden-weight.json
 | 逐项检查合并权重通过，当且仅当**所有有理数输入**的输出都与分开计算相同。一个错误系数即可构造反例输入。 | [accepts_iff_all_inputs 和 entry_mismatch_witness](Lora/Merge.lean#L136-L158) |
 | 对带维度类型的输入记录，最终判定还核对声明的缩放系数和样例输出。 | [Case.valid_iff](Lora/Check.lean#L31) 和 [report_iff](Lora/Wire.lean#L132) |
 
-## 读取真实 PEFT 文件
+## 核验真实 PEFT 记录
+
+```bash
+lake build
+python3 scripts/verify_peft.py examples/conv1d
+python3 scripts/verify_peft.py --emit-lean examples/conv1d > /tmp/Conv1D.lean
+python3 scripts/verify_peft.py --certificate /tmp/Conv1D.lean examples/conv1d
+# 精确值为 2049，实际只存储了 2048，预期退出码 1
+python3 scripts/verify_peft.py examples/half
+# 明确要求证明合并失败，并给出能区分两者的输入
+python3 scripts/verify_peft.py --counterexample examples/half
+```
+
+[验证脚本](scripts/verify_peft.py)直接读取目录中的六份原始文件，包括 PEFT 配置和适配器权重、基础和实际合并后的 Safetensors 投影、`input.json` 及 [`run.json`](examples/conv1d/run.json)。运行记录用小端字节保存真实模型输入、PEFT 缩放系数及 CPU 合并前后的输出。缺少实际合并文件或观测值时，理想导出结果不能代替它们。
+
+[Lean](Lora/Peft.lean) 自行解码张量元素及缩放系数，处理带符号的零和次正规数，核对两种权重布局。[`certified`](Lora/Peft.lean) 证明所有有理数输入下的输出等价，并证明两次实测输出在样例输入上都等于精确分开计算的结果。[`rejected`](Lora/Peft.lean) 为错误系数给出能区分两者的基向量。对[半精度记录](examples/half/run.json)还会证明两次实测输出确实不同。两种模式都支持证书生成和验证。
+
+脚本给文件做快照，重新生成完整证书。使用 `--certificate` 时先逐字节比对证书，随后只让 Lean 运行本地重新生成的内容，绝不执行外部提供的证明文件。即使只给 `input.json` 追加一个换行，或仅改变 Safetensors 头部填充，旧证书也会以退出码 1 和 `certificate_mismatch` 被拒绝。退出码 0 表示所要求的命题通过，1 表示语义错误或证书不匹配，2 表示输入不受支持、读写、构建或内核回放错误。
+
+### 导出有理数案例
 
 每组样例包含由 `save_pretrained` 生成的 [PEFT 适配器文件](https://huggingface.co/docs/peft/developer_guides/checkpoint)、合成基础权重、输入和 `merge_and_unload(safe_merge=True)` 导出的合并权重。[scripts/export.py](scripts/export.py) 用 Python 标准库解析有限的 [Safetensors](https://github.com/safetensors/safetensors#format) 子集。传入 `--candidate` 可以检查指定文件中的合并权重。省略该选项时会计算理想的精确合并结果。
 
@@ -55,7 +74,7 @@ lake exe lora --emit-lean "$work/case.json" > "$work/LoraReplay.lean"
 lake env lean "$work/LoraReplay.lean"
 ```
 
-[输入说明](docs/profile.md)给出了文件名、张量键名、大小限制、退出码和证书边界。生成的 Lean 文件通过内核规约证明规范化记录的断言成立或其否定成立。核对原始字节到证明的转换时，还要检查文件中的数值记录。
+[输入说明](docs/profile.md)给出了文件名、张量键名、大小限制、退出码和证书边界。`lora --emit-lean` 通过内核规约证明规范化记录的断言成立或其否定成立。这里的导出器会自行计算精确样例输出与缩放系数。如需核对实测输出并绑定原始字节，请使用上面的六文件验证程序。
 
 | CPU 实测 | 物理布局 | 秩与缩放系数 | 分开计算 | 合并后 |
 | --- | --- | --- | --- | --- |
@@ -68,7 +87,7 @@ lake env lean "$work/LoraReplay.lean"
 
 ## 复现与审计
 
-`./scripts/check.sh` 将警告视为错误，检查定理依赖，执行 `leanchecker`，核对样例文件，用独立的 Python Fraction 实现对照 160 组案例和 480 个错误变体，重放七份 Lean 证书，并验证篡改后的证书被拒绝。可选的 CPU 回放会在本地重新生成全部 PEFT 记录。已验证环境为 Linux x86-64 和 CPython 3.13。
+`./scripts/check.sh` 将警告视为错误，检查定理依赖，执行 `leanchecker`，核对样例文件，用独立的 Python Fraction 实现对照 160 组案例和 480 个错误变体，重放七份规范化证书，并验证四组原始文件。[反例测试](tests/bundles.py)覆盖两次输出同时被改错、样例不可见的权重损坏以及在外部证明中追加命令的情况。[解码差分](tests/words.py)遍历全部 F16 与 BF16 位模式，并检查 1,084 个 F32/F64 字。可选的 CPU 回放会在本地重新生成全部 PEFT 记录。已验证环境为 Linux x86-64 和 CPython 3.13。
 
 ```bash
 python3 -m venv .venv
@@ -77,4 +96,4 @@ python3 -m venv .venv
 PYTHON=.venv/bin/python ./scripts/check.sh --peft
 ```
 
-形式化保证从带类型的记录开始。字节解码、导出、证书生成、PEFT 实现和数值执行分别通过测试核对。模型假设推理模式、基础偏置不变、无适配器偏置、无量化。训练期 dropout、非平方秩 rsLoRA、DoRA、逐层覆盖配置、模型加载与整个模型的等价性均超出本项目范围。上游填错布局或模型身份时，仍可能得到另一组内部自洽的投影数据。
+内核核对带类型的张量字节片段以及精确算术。文件配对、头部解析、张量选择、配置解释、采集来源和 PEFT 执行仍然受信任。实测模式要求张量类型一致，且样例上的实测值与精确计算完全相等。通常的浮点舍入就可能使该要求不成立。模型假设推理模式、基础偏置不变、无适配器偏置、无量化。训练期 dropout、非平方秩 rsLoRA、DoRA、逐层覆盖配置、模型加载与整个模型的等价性均超出本项目范围。上游填错布局或模型身份时，仍可能得到另一组内部自洽的投影数据。

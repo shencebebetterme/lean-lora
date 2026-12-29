@@ -55,3 +55,35 @@ Batch mode reports one JSON verdict per nonempty line and returns the largest ex
 `--emit-lean` supports well-formed inputs with `out × in × rank ≤ 128`. The generated proof concerns the displayed normalized numbers. The kernel does not prove that the bytes were decoded faithfully. Large rational reductions may need more resources than the replay defaults.
 
 `--emit-lean` 要求输入格式合法且 `out × in × rank ≤ 128`。生成的证明针对文件里展示的规范化数值，内核没有证明原始文件解码的正确性。大有理数规约可能超过默认重放资源。
+
+## Byte-bound CPU replay · 绑定原始字节的 CPU 回放
+
+`python3 scripts/verify_peft.py DIRECTORY` requires the four standard files above, `peft_merged.safetensors` and `run.json`. All six are mandatory. The verifier ignores derived files such as `case.json`, `observed.json` and the aggregate `peft.json`. The baseline `scripts/export.py` and `lora` commands retain their original contracts.
+
+`python3 scripts/verify_peft.py DIRECTORY` 要求上述四个标准输入文件，外加 `peft_merged.safetensors` 和 `run.json`，共六项，缺一不可。验证器忽略 `case.json`、`observed.json` 等派生文件和汇总用的 `peft.json`。原来的 `scripts/export.py` 和 `lora` 命令接口不变。
+
+| Required run field | Meaning | 含义 |
+| --- | --- | --- |
+| `schema` | `lean-lora/peft-cpu-v1` | 格式版本。 |
+| `layer` | `transformers.Conv1D` for transposed storage or `torch.nn.Linear` for ordinary storage | 根据实际模块和存储方向核对。 |
+| `dtype` | One of `F16`, `BF16`, `F32` shared by all tensor files and both outputs | 各文件的张量及输出使用同一数据类型。 |
+| `input_le` | Actual model input, length `in` | 模型实际接收的输入，精确值必须与整数输入文件一致。 |
+| `scale_f64_le` | PEFT layer multiplier, one binary64 scalar | 框架记录的单个双精度缩放系数。 |
+| `separate_le`, `merged_le` | Observed outputs before and after `merge_and_unload`, each of length `out` | 合并前后的实测向量，各有 `out` 个元素。 |
+
+All `_le` fields are lowercase hexadecimal strings of little-endian bytes. Values must be finite. The input, decoded multiplier and outputs use the same rational limits as the normalized format. The proof limit is `out × in × rank ≤ 128`. Measured mode requires exact agreement of the stored candidate applied to the actual input with the measured merged sample. Even representable inputs can produce an inexact output during evaluation.
+
+所有 `_le` 字段都是小端字节的小写十六进制字符串，元素必须有限。输入、解码后的缩放系数和输出满足规范化格式的有理数长度限制。证明规模上限是 `out × in × rank ≤ 128`。实测模式要求按存储的候选权重精确计算的结果与实测合并输出完全相等。即使输入可精确表示，求值时也可能产生舍入。
+
+The positive theorem checks every coefficient and derives equality for every rational input. With `--counterexample`, success means a weight mismatch has been proved at the reported basis input. The captured sample may still be insensitive to that weight. When the measured outputs actually differ, the proof includes `distinctOutputs`. Only explicit counterexample mode can succeed on a bad weight.
+
+正定理逐系数核对并推出对任意有理数输入的等价性。指定 `--counterexample` 时，成功表示已证明所报告基向量上的权重差异。采集时使用的样例仍可能对该权重不敏感。实测输出确有差异时会额外证明 `distinctOutputs`。只有显式反例模式才允许错误权重作为成功结果。
+
+```sh
+python3 scripts/verify_peft.py --counterexample --emit-lean examples/half > /tmp/Half.lean
+python3 scripts/verify_peft.py --counterexample --certificate /tmp/Half.lean examples/half
+```
+
+The raw snapshots appear as hex comments in deterministic order. The kernel interprets the extracted byte words independently in the proof body. The local verifier binds both sections to the current files by regeneration. The kernel does not authenticate the comments, parse the Safetensors headers or prove that a framework produced the files.
+
+原始快照按固定顺序写入十六进制注释。内核在证明正文中独立解释提取出的字节。验证器通过重新生成，将正文和注释共同绑定到当前文件。内核不鉴定注释、不解析 Safetensors 头部，也不证明文件确实来自某一框架。
