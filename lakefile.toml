@@ -1,0 +1,13 @@
+name = "lean-lora"
+version = "0.1.0"
+defaultTargets = ["Lora", "lora"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Lora"
+
+[[lean_exe]]
+name = "lora"
+root = "Main"

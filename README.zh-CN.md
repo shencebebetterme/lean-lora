@@ -1,0 +1,80 @@
+# lean-lora
+
+[English](README.md) · [项目目录](https://github.com/shencebebetterme/lean-portfolio) · [合并证明](Lora/Merge.lean#L112) · [PEFT 实测](examples/peft.json) · [舍入反例](examples/half/observed.json)
+
+**把 LoRA 合并进基础权重后，所有输入的输出都一样吗？** 在精确有理数算术下，Lean 证明了逐项检查合并矩阵是所有输入的输出都相同的充要条件。换成真实 CPU 半精度计算，同一输入在合并前得到 **6148**，合并后得到 **6144**，精确值为 **6147**。
+
+## 先跑一个例子
+
+安装 Lean 4.35.0 和 Python 3.10 以上版本后，默认测试可以离线运行。无需额外的 Lean 包、模型下载或 GPU。
+
+```bash
+./scripts/check.sh
+lake exe lora examples/conv1d/case.json
+lake exe lora --rounding
+```
+
+转置存储样例返回缩放系数 `3/2` 和输出 `["-11/2","29/2"]`。再试一下单个样例输入无法发现的错误。
+
+```bash
+lake exe lora examples/bad/hidden-weight.json
+```
+
+检查器退出码为 1。原始输入 `[2,-1,0]` 的最后一个分量为零，改动最后一列不影响这个样例。检查器定位到逻辑坐标 `(out=0, in=2)`，给出能暴露错误的新输入 `[0,0,1]`。[Lean 示例](tests/Examples.lean)也直接验证了这个现象。
+
+## 证明了什么
+
+考虑推理模式下的单个投影，基础偏置固定。令 `W : out × in`、`A : r × in`、`B : out × r`，按列向量约定有
+
+```text
+分开计算(x) = W x + bias + s B (A x)
+合并后计算(x) = (W + s B A) x + bias
+```
+
+[PEFT 的 LoRA 文档](https://huggingface.co/docs/peft/en/package_reference/lora)描述了权重方向和两种缩放方式。实测对应 PEFT 0.22.0 的[缩放选择](https://github.com/huggingface/peft/blob/v0.22.0/src/peft/tuners/lora/layer.py#L282-L285)和[权重更新、前向求值](https://github.com/huggingface/peft/blob/v0.22.0/src/peft/tuners/lora/layer.py#L1146-L1205)。
+
+| 结论 | Lean 入口 |
+| --- | --- |
+| 对任意相容维度，`(BA)x` 与 `B(Ax)` 的有限求和相等。 | [apply_mul](Lora/Algebra.lean) |
+| 普通 LoRA 的正秩 `r` 对应 `s = alpha / r`。有理数版 rsLoRA 要求 `r = k²`、`k > 0`，使用 `s = alpha / k`。 | [Rule.standard_spec 和 Rule.stabilized_spec](Lora/Merge.lean#L33-L44) |
+| `fan_in_fan_out=true` 时，基础权重和合并权重按 `[in,out]` 存储，增量为 `s Aᵀ Bᵀ`。A 和 B 自身的形状保持不变。 | [stored_delta_transposed](Lora/Merge.lean#L76) |
+| 精确算术下，合并保持输出，减去增量能还原原矩阵，两个独立增量的合并次序可以交换。 | [unmerge_merge、merge_commute 和 merge_equivalent](Lora/Merge.lean#L93-L116) |
+| 逐项检查合并权重通过，当且仅当**所有有理数输入**的输出都与分开计算相同。一个错误系数即可构造反例输入。 | [accepts_iff_all_inputs 和 entry_mismatch_witness](Lora/Merge.lean#L136-L158) |
+| 对带维度类型的输入记录，最终判定还核对声明的缩放系数和样例输出。 | [Case.valid_iff](Lora/Check.lean#L31) 和 [report_iff](Lora/Wire.lean#L132) |
+
+## 读取真实 PEFT 文件
+
+每组样例包含由 `save_pretrained` 生成的 [PEFT 适配器文件](https://huggingface.co/docs/peft/developer_guides/checkpoint)、合成基础权重、输入和 `merge_and_unload(safe_merge=True)` 导出的合并权重。[scripts/export.py](scripts/export.py) 用 Python 标准库解析有限的 [Safetensors](https://github.com/safetensors/safetensors#format) 子集。传入 `--candidate` 可以检查指定文件中的合并权重。省略该选项时会计算理想的精确合并结果。
+
+```bash
+work=$(mktemp -d)
+python3 scripts/export.py examples/conv1d \
+    --candidate examples/conv1d/peft_merged.safetensors > "$work/case.json"
+lake exe lora "$work/case.json"
+lake exe lora --emit-lean "$work/case.json" > "$work/LoraReplay.lean"
+lake env lean "$work/LoraReplay.lean"
+```
+
+[输入说明](docs/profile.md)给出了文件名、张量键名、大小限制、退出码和证书边界。生成的 Lean 文件通过内核规约证明规范化记录的断言成立或其否定成立。核对原始字节到证明的转换时，还要检查文件中的数值记录。
+
+| CPU 实测 | 物理布局 | 秩与缩放系数 | 分开计算 | 合并后 |
+| --- | --- | --- | --- | --- |
+| [Linear，F32](examples/linear) | out × in | 2，3/2 | −5.5，14.5 | −5.5，14.5 |
+| [Conv1D，F32](examples/conv1d) | in × out | 2，3/2 | −5.5，14.5 | −5.5，14.5 |
+| [rsLoRA，BF16](examples/rslora) | out × in | 4，3/2 | −10，14.5 | −10，14.5 |
+| [Linear，F16](examples/half) | out × in | 1，1 | 6148 | 6144 |
+
+最后一行使用 `W=2048`、`A=B=s=1`、`x=3` 和零偏置。先合并时，2049 正好落在两个 binary16 可表示数的中点，按偶数舍入得到 2048，再乘 3 得到 6144。分开计算时，适配器贡献 3，最后的 6147 舍入为 6148。[Half.peft_trace](Lora/Rounding.lean#L71) 在有限非负整数的 binary16 间距和就近偶数舍入模型中证明了这一差异。证明没有覆盖完整 IEEE 运算、设备内核、编译器或所有数据类型转换。精确检查器接受[理想合并](examples/half/case.json)，拒绝[实际存储的半精度权重](examples/half/observed.json)。
+
+## 复现与审计
+
+`./scripts/check.sh` 将警告视为错误，检查定理依赖，执行 `leanchecker`，核对样例文件，用独立的 Python Fraction 实现对照 160 组案例和 480 个错误变体，重放七份 Lean 证书，并验证篡改后的证书被拒绝。可选的 CPU 回放会在本地重新生成全部 PEFT 记录。已验证环境为 Linux x86-64 和 CPython 3.13。
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu 'torch==2.16.0+cpu'
+.venv/bin/python -m pip install -r requirements-peft.txt
+PYTHON=.venv/bin/python ./scripts/check.sh --peft
+```
+
+形式化保证从带类型的记录开始。字节解码、导出、证书生成、PEFT 实现和数值执行分别通过测试核对。模型假设推理模式、基础偏置不变、无适配器偏置、无量化。训练期 dropout、非平方秩 rsLoRA、DoRA、逐层覆盖配置、模型加载与整个模型的等价性均超出本项目范围。上游填错布局或模型身份时，仍可能得到另一组内部自洽的投影数据。

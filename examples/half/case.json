@@ -1,0 +1,39 @@
+{
+  "base": [
+    [
+      "2048"
+    ]
+  ],
+  "bias": [
+    "0"
+  ],
+  "claimed_merged": [
+    [
+      "2049"
+    ]
+  ],
+  "claimed_output": [
+    "6147"
+  ],
+  "claimed_scale": "1",
+  "fan_in_fan_out": false,
+  "in_features": 1,
+  "input": [
+    "3"
+  ],
+  "lora_A": [
+    [
+      "1"
+    ]
+  ],
+  "lora_B": [
+    [
+      "1"
+    ]
+  ],
+  "lora_alpha": "1",
+  "out_features": 1,
+  "r": 1,
+  "schema": "lean-lora/v1",
+  "use_rslora": false
+}

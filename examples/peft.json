@@ -1,0 +1,61 @@
+{
+  "autocast_adapter_dtype": false,
+  "device": "cpu",
+  "peft": "0.22.0",
+  "runs": {
+    "conv1d": {
+      "dtype": "torch.float32",
+      "layer": "transformers.Conv1D",
+      "merged": [
+        -5.5,
+        14.5
+      ],
+      "scale": 1.5,
+      "separate": [
+        -5.5,
+        14.5
+      ]
+    },
+    "half": {
+      "dtype": "torch.float16",
+      "layer": "torch.nn.Linear",
+      "merged": [
+        6144.0
+      ],
+      "scale": 1.0,
+      "separate": [
+        6148.0
+      ]
+    },
+    "linear": {
+      "dtype": "torch.float32",
+      "layer": "torch.nn.Linear",
+      "merged": [
+        -5.5,
+        14.5
+      ],
+      "scale": 1.5,
+      "separate": [
+        -5.5,
+        14.5
+      ]
+    },
+    "rslora": {
+      "dtype": "torch.bfloat16",
+      "layer": "torch.nn.Linear",
+      "merged": [
+        -10.0,
+        14.5
+      ],
+      "scale": 1.5,
+      "separate": [
+        -10.0,
+        14.5
+      ]
+    }
+  },
+  "safe_merge": true,
+  "safetensors": "0.8.0",
+  "torch": "2.16.0+cpu",
+  "transformers": "5.27.1"
+}
