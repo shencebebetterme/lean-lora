@@ -1,26 +1,10 @@
 # Lean LoRA · LoRA 权重合并
 
-[English](README.md) · [Lean 项目目录](https://github.com/shencebebetterme/lean-portfolio/blob/main/README.zh-CN.md) · [合并证明](Lora/Merge.lean#L112) · [PEFT 实测](examples/peft.json) · [舍入反例](examples/half/observed.json)
+[English](README.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md) · [合并证明](Lora/Merge.lean#L112) · [PEFT 实测](examples/peft.json) · [舍入反例](examples/half/observed.json)
 
-**把 LoRA 合并进基础权重后，所有输入的输出都一样吗？** 在精确有理数算术下，Lean 证明了逐项检查合并矩阵是所有输入的输出都相同的充要条件。换成真实 CPU 半精度计算，同一输入在合并前得到 **6148**，合并后得到 **6144**，精确值为 **6147**。
+根据基础权重和适配器核验合并后实际保存的 LoRA 投影。在精确有理数模型下，Lean 证明逐项系数相等是所有输入输出一致的充要条件。PEFT 复验另行核对 CPU 实测输出。
 
-## 先跑一个例子
-
-安装 Lean 4.35.0 和 Python 3.10 以上版本后，默认测试可以离线运行。无需额外的 Lean 包、模型下载或 GPU。
-
-```bash
-./scripts/check.sh
-lake exe lora examples/conv1d/case.json
-lake exe lora --rounding
-```
-
-转置存储样例返回缩放系数 `3/2` 和输出 `["-11/2","29/2"]`。再试一下单个样例输入无法发现的错误。
-
-```bash
-lake exe lora examples/bad/hidden-weight.json
-```
-
-检查器退出码为 1。原始输入 `[2,-1,0]` 的最后一个分量为零，改动最后一列不影响这个样例。检查器定位到逻辑坐标 `(out=0, in=2)`，给出能暴露错误的新输入 `[0,0,1]`。[Lean 示例](tests/Examples.lean)也直接验证了这个现象。
+[复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
 
 ## 证明了什么
 
@@ -41,6 +25,29 @@ lake exe lora examples/bad/hidden-weight.json
 | 精确算术下，合并保持输出，减去增量能还原原矩阵，两个独立增量的合并次序可以交换。 | [unmerge_merge、merge_commute 和 merge_equivalent](Lora/Merge.lean#L93-L116) |
 | 逐项检查合并权重通过，当且仅当**所有有理数输入**的输出都与分开计算相同。一个错误系数即可构造反例输入。 | [accepts_iff_all_inputs 和 entry_mismatch_witness](Lora/Merge.lean#L136-L158) |
 | 对带维度类型的输入记录，最终判定还核对声明的缩放系数和样例输出。 | [Case.valid_iff](Lora/Check.lean#L31) 和 [report_iff](Lora/Wire.lean#L132) |
+
+## 先跑一个例子
+
+安装 Lean 4.35.0 和 Python 3.10 以上版本后，默认测试可以离线运行。无需额外的 Lean 包、模型下载或 GPU。
+
+```bash
+./scripts/check.sh
+lake exe lora examples/conv1d/case.json
+lake exe lora --rounding
+```
+
+转置存储样例返回缩放系数 `3/2` 和输出 `["-11/2","29/2"]`。再试一下单个样例输入无法发现的错误。
+
+```bash
+lake exe lora examples/bad/hidden-weight.json
+```
+
+检查器退出码为 1。原始输入 `[2,-1,0]` 的最后一个分量为零，改动最后一列不影响这个样例。检查器定位到逻辑坐标 `(out=0, in=2)`，给出能暴露错误的新输入 `[0,0,1]`。[Lean 示例](tests/Examples.lean)也直接验证了这个现象。
+
+## 半精度舍入
+
+在 CPU 半精度实测中，同一输入在合并前得到 **6148**，合并后得到 **6144**，精确值为 **6147**。
+
 
 ## 核验真实 PEFT 记录
 

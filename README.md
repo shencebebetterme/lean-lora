@@ -1,26 +1,10 @@
 # Lean LoRA
 
-[简体中文](README.zh-CN.md) · [Lean Portfolio](https://github.com/shencebebetterme/lean-portfolio) · [Merge proof](Lora/Merge.lean#L112) · [PEFT recordings](examples/peft.json) · [Counterexample](examples/half/observed.json)
+[简体中文](README.zh-CN.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory) · [Merge proof](Lora/Merge.lean#L112) · [PEFT recordings](examples/peft.json) · [Counterexample](examples/half/observed.json)
 
-**Does a merged LoRA projection preserve every output?** In exact rational arithmetic, Lean proves that comparing all merged coefficients is both necessary and sufficient. On a real CPU half-precision projection the same input gives **6148** before merging and **6144** after merging. The exact result is **6147**.
+Verify a LoRA merge by comparing the stored projection with the base weights and adapter. In exact rational arithmetic, Lean proves that coefficient equality is necessary and sufficient for equal outputs on every input. The PEFT replay separately checks measured CPU outputs.
 
-## Try it
-
-With Lean 4.35.0 and Python 3.10+ already installed, the default suite runs offline. No extra Lean package, model download or GPU is required.
-
-```bash
-./scripts/check.sh
-lake exe lora examples/conv1d/case.json
-lake exe lora --rounding
-```
-
-The transposed example returns scale `3/2` and output `["-11/2","29/2"]`. Try a weight corruption invisible to that sample.
-
-```bash
-lake exe lora examples/bad/hidden-weight.json
-```
-
-The exit code is 1. Input `[2,-1,0]` never uses the last column. The checker returns logical coordinate `(out=0, in=2)` and a new input `[0,0,1]` that exposes the discrepancy. See the [executable Lean examples](tests/Examples.lean).
+[Replay a proof](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
 
 ## What the proof covers
 
@@ -41,6 +25,29 @@ The [PEFT LoRA guide](https://huggingface.co/docs/peft/en/package_reference/lora
 | Merge preserves outputs, subtraction undoes merge, and independent updates commute under exact arithmetic. | [unmerge_merge, merge_commute and merge_equivalent](Lora/Merge.lean#L93-L116) |
 | A candidate passes the coefficient check iff it gives the separate result for **every** rational input. A differing coefficient supplies a failing basis vector. | [accepts_iff_all_inputs and entry_mismatch_witness](Lora/Merge.lean#L136-L158) |
 | The executable verdict on a typed case also checks the claimed scale and sample output. | [Case.valid_iff](Lora/Check.lean#L31) and [report_iff](Lora/Wire.lean#L132) |
+
+## Try it
+
+With Lean 4.35.0 and Python 3.10+ already installed, the default suite runs offline. No extra Lean package, model download or GPU is required.
+
+```bash
+./scripts/check.sh
+lake exe lora examples/conv1d/case.json
+lake exe lora --rounding
+```
+
+The transposed example returns scale `3/2` and output `["-11/2","29/2"]`. Try a weight corruption invisible to that sample.
+
+```bash
+lake exe lora examples/bad/hidden-weight.json
+```
+
+The exit code is 1. Input `[2,-1,0]` never uses the last column. The checker returns logical coordinate `(out=0, in=2)` and a new input `[0,0,1]` that exposes the discrepancy. See the [executable Lean examples](tests/Examples.lean).
+
+## Half-precision rounding
+
+On a real CPU half-precision projection the same input gives **6148** before merging and **6144** after merging. The exact result is **6147**.
+
 
 ## Certify a PEFT capture
 
