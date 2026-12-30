@@ -1,14 +1,39 @@
 # Lean LoRA
 
-[简体中文](README.zh-CN.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory) · [Merge proof](Lora/Merge.lean#L112) · [PEFT recordings](examples/peft.json) · [Counterexample](examples/half/observed.json)
+Check LoRA merges against the original projections and verify which adapter ran on each row of a PEFT batch.
 
-Verify a LoRA merge by comparing the stored projection with the base weights and adapter. In exact rational arithmetic, Lean proves that coefficient equality is necessary and sufficient for equal outputs on every input. The PEFT replay separately checks measured CPU outputs.
+[简体中文](README.zh-CN.md) · [Mixed batch guide](docs/mixed.md) · [Check merged weights](#certify-a-peft-capture) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
 
-For multiple adapters, [check the name selected on every row](#mixed-peft-batches-and-simultaneous-adapters) and verify that a merge includes every active update.
+> **A caller swapped the LoRA adapter names on two rows. All 60 recorded PEFT output values stayed the same.**
 
-[Replay a proof](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
+When batching requests for different adapters, compare the requested name on each row with the name that reached the PEFT layer. This check identifies the two misrouted rows and gives an input that separates the adapters.
+
+Run from the repository root with [Lean 4.35.0](lean-toolchain) and the Python 3.10+ standard library. Offline replay needs no PyTorch, PEFT or model download.
+
+```bash
+lake build Lora.Mixed
+python3 -S scripts/verify_mixed.py examples/mixed.json
+
+# Counterexample, expected exit 1
+python3 -S scripts/verify_mixed.py examples/mixed-bad.json
+```
+
+| [Verifier](scripts/verify_mixed.py) input | `route_mismatches` | `output_mismatches` | Exit |
+| --- | ---: | ---: | --- |
+| [Requested routes](examples/mixed.json) | 0 | 0 | `0` |
+| [Names swapped on rows 0 and 1](examples/mixed-bad.json) | 2 | 0 | `1` · `routing mismatch` |
+
+The [capture script](scripts/capture_mixed.py#L120-L125) deliberately swaps the names sent to the layer. Both rows contain `[7,4,0]`. Rank-one `amber` and rank-two `blue` each add `[6,12]` on that input. The gathered tensors, adapter counts and all five recorded output matrices (six rows of two values each) stay unchanged.
+
+**Row 0 requested `amber`. The layer hook saw `blue`.** The [counterexample certificate](scripts/verify_mixed.py#L232) uses `[1,0,0]`, where the first output should be `7/2` and the dispatched adapter gives `3/2`. Restore `adapter_names` to request order and capture the batch again.
+
+[Lean](Lora/Mixed.lean#L236) reasons about one evaluation-mode projection in exact rational arithmetic. It trusts the intended requests and hook recordings. Input, certificate or kernel replay errors return `2`.
+
+[Save a mixed batch proof and check a partial merge](#mixed-peft-batches-and-simultaneous-adapters) · [Project proof replays](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
 
 ## What the proof covers
+
+For a single adapter, the [merge proof](Lora/Merge.lean#L112) connects entrywise checks of stored weights with equivalent projections for every rational input. The verifier checks [measured PEFT CPU outputs](examples/peft.json) separately, and a [half-precision counterexample](examples/half/observed.json) shows where rounding changes the result.
 
 For evaluation with fixed base bias, write `W : out × in`, `A : r × in`, `B : out × r`. The column-vector convention gives
 
@@ -56,8 +81,9 @@ On a real CPU half-precision projection the same input gives **6148** before mer
 ```bash
 lake build
 python3 scripts/verify_peft.py examples/conv1d
-python3 scripts/verify_peft.py --emit-lean examples/conv1d > /tmp/Conv1D.lean
-python3 scripts/verify_peft.py --certificate /tmp/Conv1D.lean examples/conv1d
+work=$(mktemp -d)
+python3 scripts/verify_peft.py --emit-lean examples/conv1d > "$work/Conv1D.lean"
+python3 scripts/verify_peft.py --certificate "$work/Conv1D.lean" examples/conv1d
 # Expected exit 1 for a stored coefficient of 2048 where the exact result is 2049
 python3 scripts/verify_peft.py examples/half
 # Explicitly certify the failure and the distinguishing input
@@ -96,7 +122,7 @@ In the last row, `W=2048`, `A=B=s=1`, `x=3` and bias is zero. Adding 1 to 2048 l
 
 ## Mixed PEFT batches and simultaneous adapters
 
-Swapping two adapter names can leave **every measured output unchanged**. In a [six-row PEFT run](examples/mixed-bad.json), rank-one `amber` and rank-two `blue` both add `[6,12]` to the output on `[7,4,0]`. Two requests use this input. Swapping their names preserves the gathered tensors, adapter counts and all 60 output values across five passes. On `[1,0,0]`, the first output is **7/2** with `amber` and **3/2** with `blue`.
+[Lean checks](Lora/Mixed.lean#L192) the row groups derived from requested and dispatched names, the intermediate values, delta matrices and five recorded outputs. Save and replay the certificates, then test a reversed merge order and a partial merge.
 
 ```bash
 lake build

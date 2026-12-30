@@ -1,14 +1,39 @@
 # Lean LoRA · LoRA 权重合并
 
-[English](README.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md) · [合并证明](Lora/Merge.lean#L112) · [PEFT 实测](examples/peft.json) · [舍入反例](examples/half/observed.json)
+对照原始投影核验 LoRA 权重合并，逐行检查 PEFT 混合批次实际使用的适配器。
 
-根据基础权重和适配器核验合并后实际保存的 LoRA 投影。在精确有理数模型下，Lean 证明逐项系数相等是所有输入输出一致的充要条件。PEFT 复验另行核对 CPU 实测输出。
+[English](README.md) · [混批实测指南](docs/mixed.zh-CN.md) · [核验合并权重](#核验真实-peft-记录) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md)
 
-使用多个适配器时，还可以[逐行核对选中的名称](#peft-混合批次与多个适配器同时生效)，并检查合并权重是否包含全部已启用的增量。
+> **调用方把两行请求的 LoRA 适配器名称调换了，PEFT 的 60 个实测输出值却一个都没变。**
 
-[复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
+将使用不同适配器的请求放进同一批次时，可以逐行核对请求的名称和 PEFT 层实际收到的名称。本例中，检查器能定位两行错派的请求，并给出区分两个适配器的输入。
+
+在仓库根目录用 [Lean 4.35.0](lean-toolchain) 和 Python 3.10+ 标准库离线复验，无需安装 PyTorch、PEFT 或下载模型。
+
+```bash
+lake build Lora.Mixed
+python3 -S scripts/verify_mixed.py examples/mixed.json
+
+# 反例，预期退出码 1
+python3 -S scripts/verify_mixed.py examples/mixed-bad.json
+```
+
+| [检查器](scripts/verify_mixed.py)读取的记录 | `route_mismatches` | `output_mismatches` | 退出码 |
+| --- | ---: | ---: | --- |
+| [按请求分发](examples/mixed.json) | 0 | 0 | `0` |
+| [对调第 0、1 行的名称](examples/mixed-bad.json) | 2 | 0 | `1` · `routing mismatch` |
+
+[采集脚本](scripts/capture_mixed.py#L120-L125)故意对调了传入的名称。前两行输入都是 `[7,4,0]`，秩为 1 的 `amber` 和秩为 2 的 `blue` 都给输出加上 `[6,12]`。分组张量和每个适配器的行数不变，五组实测输出也完全相同（每组 6 行、每行 2 个值）。
+
+**第 0 行请求 `amber`，钩子记录的却是 `blue`。** [反例证书](scripts/verify_mixed.py#L232)用 `[1,0,0]` 区分二者，首个输出分量应为 `7/2`，错派后为 `3/2`。按请求行序修正 `adapter_names`，再采集并复验。
+
+[Lean](Lora/Mixed.lean#L236) 采用精确有理数计算，限推理模式下的一层投影，信任原始请求和钩子记录。输入、证书或内核复验出错时返回 `2`。
+
+[保存混批证书并检查部分合并](#peft-混合批次与多个适配器同时生效) · [项目复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-lora)
 
 ## 证明了什么
+
+对于单个适配器，[合并证明](Lora/Merge.lean#L112)把实存权重的逐项检查与任意有理输入的投影等价联系起来。核验器另行核对 [PEFT 的 CPU 实测输出](examples/peft.json)，[半精度反例](examples/half/observed.json)展示舍入如何改变结果。
 
 考虑推理模式下的单个投影，基础偏置固定。令 `W : out × in`、`A : r × in`、`B : out × r`，按列向量约定有
 
@@ -56,8 +81,9 @@ lake exe lora examples/bad/hidden-weight.json
 ```bash
 lake build
 python3 scripts/verify_peft.py examples/conv1d
-python3 scripts/verify_peft.py --emit-lean examples/conv1d > /tmp/Conv1D.lean
-python3 scripts/verify_peft.py --certificate /tmp/Conv1D.lean examples/conv1d
+work=$(mktemp -d)
+python3 scripts/verify_peft.py --emit-lean examples/conv1d > "$work/Conv1D.lean"
+python3 scripts/verify_peft.py --certificate "$work/Conv1D.lean" examples/conv1d
 # 精确值为 2049，实际只存储了 2048，预期退出码 1
 python3 scripts/verify_peft.py examples/half
 # 明确要求证明合并失败，并给出能区分两者的输入
@@ -96,7 +122,7 @@ lake env lean "$work/LoraReplay.lean"
 
 ## PEFT 混合批次与多个适配器同时生效
 
-错换两个适配器名称，**全部实测输出仍可能完全相同**。在[六行 PEFT 实测](examples/mixed-bad.json)中，秩为 1 的 `amber` 和秩为 2 的 `blue` 对输入 `[7,4,0]` 都会给输出加上 `[6,12]`。两条请求使用了这一输入。互换名称后，各组的输入张量、适配器计数和五次前向计算的 60 个输出值均保持不变。改用 `[1,0,0]`，第一个输出分量分别为 **7/2** 和 **3/2**。
+[Lean 的逐项检查](Lora/Mixed.lean#L192)根据请求名称和分发名称分别构造行号分组，再核对各组的中间值、增量矩阵和五组实测输出。用以下命令保存和复验证书，并测试反向合并顺序和部分合并。
 
 ```bash
 lake build
